@@ -9,6 +9,12 @@
   ## Programs ##
   # System-level programs that require root/daemon privileges
   virtualisation.docker.enable = true;
+  virtualisation.virtualbox.host = {
+    enable = true;
+    enableKvm = true;
+    enableExtensionPack = true;
+    addNetworkInterface = false;
+  };
 
   programs.zsh.enable = true;
   programs.virt-manager.enable = true;
@@ -115,6 +121,7 @@
     cloudflared
     opencode
     gh
+    minikube
 
     ## Desktop Apps ##
     # Essentials
