@@ -7,6 +7,7 @@
 {
   imports = [
     ./neovim.nix
+    ./emacs.nix
     ./msi-leds.nix
   ];
 
