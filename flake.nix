@@ -30,6 +30,16 @@
       url = "github:youwen5/zen-browser-flake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    noctalia = {
+      url = "github:noctalia-dev/noctalia/cachix";
+    };
+    umbriel = {
+      url = "github:noctalia-dev/umbriel/cachix";
+    };
+    noctalia-greeter = {
+      url = "github:noctalia-dev/noctalia-greeter";
+    };
+    umbriel-xdg.url = "github:noctalia-dev/xdg-desktop-portal-umbriel";
   };
 
   outputs =

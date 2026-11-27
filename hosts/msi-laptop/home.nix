@@ -2,6 +2,7 @@
 {
   pkgs,
   lib,
+  config,
   ...
 }:
 {
@@ -101,7 +102,12 @@
     homeDirectory = "/home/jocim-nix";
     stateVersion = "24.11"; # Do not change
     shellAliases = { };
-    file = { };
+    file = {
+      ".config/noctalia".source =
+        config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/hosts/msi-laptop/.config/noctalia";
+      ".config/umbriel".source =
+        config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.dotfiles/hosts/msi-laptop/.config/umbriel";
+    };
   };
 
   ## Nix settings ##

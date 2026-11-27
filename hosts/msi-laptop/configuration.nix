@@ -7,6 +7,8 @@
     ./user.nix
     ./gaming.nix
 
+    ./noctalia.nix
+
     # Modules
     ../../modules/hardware/audio
     ../../modules/hardware/bluetooth
