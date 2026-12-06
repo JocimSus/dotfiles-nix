@@ -69,11 +69,7 @@
         config.allowUnfree = true;
       };
 
-      overlay = final: prev: {
-        jocim = import ./default.nix {
-          pkgs = final;
-        };
-      };
+      overlay = import ./overlay.nix;
     in
     {
       ## Modules ##
