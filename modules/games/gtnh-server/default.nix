@@ -5,7 +5,7 @@
   ...
 }:
 let
-  cfg = config.woof.gtnh-server;
+  cfg = config.services.gtnh-server;
 
   # We don't allow eula=false anyways
   eulaFile = builtins.toFile "eula.txt" ''
@@ -15,14 +15,39 @@ let
 
   cfgToString = v: if builtins.isBool v then lib.boolToString v else toString v;
 
-  serverPropertiesFile = pkgs.writeText "server.properties" (
-    ''
-      # server.properties managed by NixOS configuration
-    ''
-    + lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (n: v: "${n}=${cfgToString v}") cfg.serverProperties
-    )
+  serverPropertiesFile = (pkgs.formats.javaProperties { }).generate "server.properties" (
+    lib.mapAttrs (_: cfgToString) cfg.serverProperties
   );
+  configure = pkgs.writeShellScript "configure-gtnh" ''
+    set -eu
+    ln -sfnT ${eulaFile} eula.txt
+    ${lib.optionalString cfg.declarative ''
+      if [[ -f server.properties && ! -e server.properties.stateful ]]; then
+        cp server.properties server.properties.stateful
+      fi
+      tmp=$(mktemp -p .)
+      trap 'rm -f "$tmp"' EXIT
+      if [[ -f ${cfg.package}/lib/gtnh-server/server.properties ]]; then
+        cat ${cfg.package}/lib/gtnh-server/server.properties > "$tmp"
+      fi
+      printf '\n' >> "$tmp"
+      cat ${serverPropertiesFile} >> "$tmp"
+      mv -T "$tmp" server.properties
+    ''}
+    ${lib.concatStringsSep "\n" (
+      lib.mapAttrsToList (name: source: ''
+        dest=${lib.escapeShellArg name}
+        [[ "$(realpath -m -- "$dest")" = "$PWD/$dest" ]]
+        mkdir -p -- "$(dirname -- "$dest")"
+        if [[ -f "$dest" && ! -e ".gtnh-original/$dest" ]]; then
+          install -Dm600 -- "$dest" ".gtnh-original/$dest"
+        fi
+        tmp=$(mktemp -p "$(dirname -- "$dest")")
+        install -m600 -- ${lib.escapeShellArg "${source}"} "$tmp"
+        mv -T -- "$tmp" "$dest"
+      '') cfg.managedConfigFiles
+    )}
+  '';
 
   stopScript = pkgs.writeShellScript "gtnh-server-stop" ''
     echo stop > ${config.systemd.sockets.gtnh-server.socketConfig.ListenFIFO}
@@ -56,7 +81,7 @@ let
 in
 {
   options = {
-    woof.gtnh-server = {
+    services.gtnh-server = {
 
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -90,7 +115,7 @@ in
 
       dataDir = lib.mkOption {
         type = lib.types.path;
-        default = "/var/lib/minecraft";
+        default = "/var/lib/gtnh-server";
         description = ''
           Directory to store Minecraft database and other state/data files.
         '';
@@ -122,7 +147,6 @@ in
             motd = "NixOS Minecraft server!";
             white-list = true;
             enable-rcon = true;
-            "rcon.password" = "hunter2";
           }
         '';
         description = ''
@@ -134,18 +158,22 @@ in
         '';
       };
 
-      package = lib.mkPackageOption pkgs "gtnh-server" {
-        example = "pkgs.gtnh-java_17_25.gtnh-server-2-8-4";
+      managedConfigFiles = lib.mkOption {
+        type = lib.types.attrsOf lib.types.path;
+        default = { };
+        description = "Config files to copy into config/ or serverutilities/ on each start. Sources are public in the Nix store.";
+      };
+
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = pkgs.gtnh-java_17_25.gtnh-server-2-8-4;
+        defaultText = lib.literalExpression "pkgs.gtnh-java_17_25.gtnh-server-2-8-4";
+        description = "GTNH server package.";
       };
 
       jvmOpts = lib.mkOption {
         type = lib.types.separatedString " ";
-        default = "-Xmx2048M -Xms2048M";
-        # Example options from https://minecraft.wiki/w/Tutorial:Server_startup_script
-        example =
-          "-Xms4092M -Xmx4092M -XX:+UseG1GC -XX:+CMSIncrementalPacing "
-          + "-XX:+CMSClassUnloadingEnabled -XX:ParallelGCThreads=2 "
-          + "-XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=10";
+        default = "-Xms2G -Xmx6G";
         description = "JVM options for the GTNH server.";
       };
     };
@@ -160,7 +188,7 @@ in
       isSystemUser = true;
       group = "gtnh";
     };
-    users.groups.minecraft = { };
+    users.groups.gtnh = { };
 
     systemd.sockets.gtnh-server = {
       bindsTo = [ "gtnh-server.service" ];
@@ -183,10 +211,16 @@ in
         "gtnh-server.socket"
       ];
 
+      environment = {
+        DATA_DIR = toString cfg.dataDir;
+        JVM_OPTS = cfg.jvmOpts;
+        GTNH_CONFIGURE = toString configure;
+      };
       serviceConfig = {
-        ExecStart = "$DATA_DIR=${cfg.dataDir} $JVM_OPTS=${cfg.jvmOpts} ${cfg.package}/bin/gtnh-server";
+        ExecStart = "${cfg.package}/bin/gtnh-server";
         ExecStop = "${stopScript} $MAINPID";
-        Restart = "always";
+        Restart = "on-failure";
+        TimeoutStopSec = "5min";
         User = "gtnh";
         WorkingDirectory = cfg.dataDir;
 
@@ -220,58 +254,40 @@ in
         UMask = "0077";
       };
 
-      preStart = ''
-        ln -sf ${eulaFile} eula.txt
-      ''
-      + (
-        if cfg.declarative then
-          ''
-
-            if [ -e .declarative ]; then
-
-              # Was declarative before, no need to back up anything
-              cp -f ${serverPropertiesFile} server.properties
-
-            else
-
-              # Declarative for the first time, backup stateful files
-              cp -b --suffix=.stateful ${serverPropertiesFile} server.properties
-
-              # server.properties must have write permissions, because every time
-              # the server starts it first parses the file and then regenerates it..
-              chmod +w server.properties
-              echo "Autogenerated file that signifies that this server configuration is managed declaratively by NixOS" \
-                > .declarative
-
-            fi
-          ''
-        else
-          ''
-            if [ -e .declarative ]; then
-              rm .declarative
-            fi
-          ''
-      );
+      preStart = lib.optionalString (!(cfg.package.configuresAfterPrepare or false)) "${configure}";
     };
 
     networking.firewall = lib.mkIf cfg.openFirewall (
       if cfg.declarative then
         {
-          allowedUDPPorts = [ serverPort ];
+          allowedUDPPorts = lib.optional (queryPort != null) queryPort;
           allowedTCPPorts = [
             serverPort
           ]
-          ++ lib.optional (queryPort != null) queryPort
           ++ lib.optional (rconPort != null) rconPort;
         }
       else
         {
-          allowedUDPPorts = [ defaultServerPort ];
           allowedTCPPorts = [ defaultServerPort ];
         }
     );
 
     assertions = [
+      {
+        assertion = lib.all (
+          name:
+          builtins.match "(config|serverutilities)/.+" name != null
+          && lib.all (
+            part:
+            !(builtins.elem part [
+              ""
+              "."
+              ".."
+            ])
+          ) (lib.splitString "/" name)
+        ) (builtins.attrNames cfg.managedConfigFiles);
+        message = "managedConfigFiles destinations must be relative files below config/ or serverutilities/";
+      }
       {
         assertion = cfg.eula;
         message =
