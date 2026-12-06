@@ -1,6 +1,9 @@
 {
   lib,
-  stdenv,
+  stdenvNoCC,
+  python3,
+  util-linux,
+  coreutils,
   fetchurl,
   makeWrapper,
   unzip,
@@ -13,17 +16,10 @@
 }:
 let
   isJava8 = javaVersion < 17;
-  jvmFlags =
-    if isJava8 then
-      "-XX:+UseStringDeduplication -XX:+UseCompressedOops \
-       -XX:+UseCodeCacheFlushing -Dfml.readTimeout=180"
-    else
-      "-Dfml.readTimeout=180 @java9args.txt";
-
   forgeJar =
     if isJava8 then "forge-1.7.10-10.13.4.1614-1.7.10-universal.jar" else "lwjgl3ify-forgePatches.jar";
 in
-stdenv.mkDerivation {
+stdenvNoCC.mkDerivation {
   pname = "gtnh-server";
   inherit version;
 
@@ -36,69 +32,37 @@ stdenv.mkDerivation {
     unzip
   ];
 
-  unpackPhase = ''
-    runHook preUnpack
-
-    unzip $src
-
-    runHook postUnpack
-  '';
-
+  dontUnpack = true;
   installPhase = ''
     runHook preInstall
-
-    mkdir -p $out/lib/gtnh-server/
-    cp -r ./* $out/lib/gtnh-server/
-
-    makeWrapper ${stdenv.shell} $out/bin/gtnh-server \
+    pack="$out/lib/gtnh-server"
+    mkdir -p "$pack" "$out/bin"
+    unzip -q "$src" -d "$pack"
+    test -f "$pack/${forgeJar}"
+    test -d "$pack/libraries"
+    test -d "$pack/mods"
+    test -f "$pack/server.properties"
+    ${lib.optionalString (!isJava8) ''test -f "$pack/java9args.txt"''}
+    makeWrapper ${stdenvNoCC.shell} "$out/bin/gtnh-server" \
       --set-default JAVA_BIN ${lib.getExe jre_headless} \
-      --set-default DATA_DIR "/var/lib/gtnh-server" \
-      --run '
-        # On first start
-        if [ ! -f "$DATA_DIR/.gtnh-version" ]; then
-          echo "Initializing server data directory at $DATA_DIR"
-          mkdir -p "$DATA_DIR"
-          for f in '"$out/lib/gtnh-server/"'{mods,config,journeymap,serverutilities,banned-ips.json,banned-players.json,ops.json,usercache.json,whitelist.json,server.properties,eula.txt,server-icon.png}; do
-            [ -e "$f" ] && cp -r "$f" "$DATA_DIR"
-          done
-
-          for f in '"$out/lib/gtnh-server/"'{libraries,java9args.txt,forge*.jar,minecraft_server*.jar,lwjgl3ify-forgePatches.jar}; do
-            [ -e "$f" ] && ln -s "$f" "$DATA_DIR"
-          done
-
-          echo '"${version}"' > "$DATA_DIR/.gtnh-version"
-        fi
-
-        CURRENT_VERSION = $(cat $DATA_DIR/.gtnh-version 2>/dev/null || echo "null")
-
-        # Migration logic
-        if [ "$CURRENT_VERSION" != '"${version}"' ]; then
-          # Backup mutable files
-          cp "$DATA_DIR/config" "$DATA_DIR/migration_backup/"
-
-          for f in '"$out/lib/gtnh-server/"'{mods,config,resources,scripts}; do
-            [ -e "$f" ] && rm -r "$f"
-          done
-
-          for f in '"$out/lib/gtnh-server/"'{libraries,java9args.txt,forge*.jar,minecraft_server*.jar,lwjgl3ify-forgePatches.jar}; do
-            [ -e "$f" ] && ln -s "$f" "$DATA_DIR"
-          done
-
-          echo '"${version}"' > "$DATA_DIR/.gtnh-version"
-        fi
-
-        cd $DATA_DIR
-
-        echo "Starting GTNH Server"
-        exec "$JAVA_BIN" $JVM_FLAGS '"${jvmFlags}"' \
-        -jar '"$out/lib/gtnh-server/${forgeJar}"' \
-        nogui "$@"
-      '
-
+      --set-default DATA_DIR /var/lib/gtnh-server \
+      --set PACK_DIR "$pack" \
+      --set PACK_VERSION ${lib.escapeShellArg version} \
+      --set FORGE_JAR ${forgeJar} \
+      --set GTNH_PREPARE ${./prepare.py} \
+      --prefix PATH : ${
+        lib.makeBinPath [
+          python3
+          util-linux
+          coreutils
+        ]
+      } \
+      --add-flags ${./launch.sh}
     runHook postInstall
   '';
 
   passthru = {
+    configuresAfterPrepare = true;
     updateScript = ./update.py;
   };
 
@@ -106,6 +70,6 @@ stdenv.mkDerivation {
     description = "Greg Tech New Horizons Server";
     homepage = "https://www.gtnewhorizons.com/";
     license = lib.licenses.unfreeRedistributable;
-    platforms = lib.platforms.unix;
+    platforms = lib.platforms.linux;
   };
 }
