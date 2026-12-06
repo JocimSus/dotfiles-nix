@@ -35,6 +35,12 @@
 
   ## Services ##
   services.cloudflare-warp.enable = true;
+  services.netbird.clients.wt0 = {
+    port = 51821;
+    ui.enable = false;
+    openFirewall = true;
+    openInternalFirewall = true;
+  };
 
   ## Fonts ##
   fonts.packages = with pkgs; [
@@ -122,7 +128,7 @@
     opencode
     gh
     minikube
-
+    inputs.nixpkgs-latest.legacyPackages.${pkgs.stdenv.hostPlatform.system}.codex
     ## Desktop Apps ##
     # Essentials
     qbittorrent
