@@ -47,6 +47,16 @@
     Host woof-deploy
     HostName 192.168.1.100
     IdentityFile ~/.ssh/meow
+
+    Host ksm-server
+    HostName 10.21.0.101
+    User ristek
+    IdentityFile ~/.ssh/meow
+
+    Host ksm-storage
+    HostName 10.21.0.102
+    User ristek
+    IdentityFile ~/.ssh/meow
   '';
 
   networking.hostName = "meow";
