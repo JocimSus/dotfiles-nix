@@ -129,6 +129,8 @@
     gh
     minikube
     inputs.nixpkgs-latest.legacyPackages.${pkgs.stdenv.hostPlatform.system}.codex
+    inputs.nixpkgs-latest.legacyPackages.${pkgs.stdenv.hostPlatform.system}.trufflehog
+    inputs.nixpkgs-latest.legacyPackages.${pkgs.stdenv.hostPlatform.system}.nuclei
     ## Desktop Apps ##
     # Essentials
     qbittorrent
